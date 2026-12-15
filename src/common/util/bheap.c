@@ -92,23 +92,17 @@ int heap_del(heap_t *heap, uint32_t del_index) {
 }
 
 int heap_empty(heap_t *heap) {
-    if (heap && (heap->space < 1 || heap->index < 1)) {
-        return 1;
-    }
-    return 0;
+    return (heap == NULL) || (heap->space < 1) || (heap->index < 1);
 }
 
 heap_node_t *heap_min(heap_t *heap) {
-    if (heap && (heap->index < 1 || heap->space < 1)) {
+    if ((heap == NULL) || (heap->index < 1) || (heap->space < 1)) {
         return NULL;
     }
     return heap->array[1];
 }
 
 int heap_num(heap_t *heap) { 
-    if (heap) {
-        return heap->index;
-    }
-    return 0;
+    return heap ? (int)heap->index : 0;
 }
 
