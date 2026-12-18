@@ -34,7 +34,7 @@ static g_ssl_t *g_ssl_ctx = NULL;
                     size_t len = strlen((char*)p);                             \
                     if (len < remain - 1) {                                    \
                         p += len;                                              \
-                        if (p < last - 1) *p++ = '\n';                         \
+                        if (p < last - 1) *p++ = ' ';                         \
                     }                                                          \
                 }                                                              \
                 (void)ERR_get_error();                                         \
@@ -44,12 +44,12 @@ static g_ssl_t *g_ssl_ctx = NULL;
     }
 
 int net_ssl_check_handshaked(con_t *c) {
-    if (c->ssl && c->ssl->f_handshaked) return 1;
+    if (c && c->ssl && c->ssl->f_handshaked) return 1;
     return 0;
 }
 
-int net_ssl_check_handshake_err(con_t *c) {
-    if(c->ssl && c->ssl->f_closed) return 1;
+int net_ssl_check_closed(con_t *c) {
+    if(c && c->ssl && c->ssl->f_closed) return 1;
     return 0;
 }
 

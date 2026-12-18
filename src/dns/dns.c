@@ -165,44 +165,58 @@ int dns_rsp_analyze(dnsc_t *dnsc) {
 }
 
 int dns_rsp_recv(con_t *c) {
-    meta_t *meta = c->meta;
-    meta_clr(meta);
-
+    
     for (;;) {
+        meta_t *meta = c->meta;
+        meta_clr(meta);
+        
         int ret = c->recv(c, meta->last, meta_getfree(meta));
-        if (ret <= 0) {
-            if (ret == 0) {
-                 return ERROR;
-            } else if (ret < 0) {
-                if (ret == AGAIN) {
-                    return AGAIN;
-                }
-                return ERROR;
+        if (ret < 0) {
+            if (ret == AGAIN) {
+                return AGAIN;
             }
+            return ERROR;
         }
-        
+        if (ret == 0) {
+            continue;
+        }
+        if (ret <= (int)sizeof(dns_header_t)) {
+            continue;
+        }
         meta->last += ret;
-        
-        /// do basic filter in here, check req question count and rsp_answer count
-        if (meta_getlen(meta) > sizeof(dns_header_t)) {
-            dns_header_t *header = (dns_header_t *)meta->pos;
-            uint16_t id = (uint16_t)ntohs(header->id);
-            dnsc_t *dns = dns_ctx->dns_map[id];
-            if (dns) {
-                if (ntohs(header->question_count) < 1) {
-                    err("dns resolve rsp. question count [%d], illegal\n", header->question_count);
-                    dns_resolve_result(dns, -1, NULL);
-                    return ERROR;
-                }
-                if (ntohs(header->answer_count) < 1) {
-                    err("dns resolve rsp. rsp_answer count [%d], illegal\n", header->answer_count);
-                    dns_resolve_result(dns, -1, NULL);
-                    return ERROR;
-                }
-                return dns_rsp_analyze(dns);
-            }
-            meta_clr(meta);
+
+        dns_header_t *header = (dns_header_t*) meta->pos;
+        uint16_t id = (uint16_t)ntohs(header->id);
+        dnsc_t *dns = dns_ctx->dns_map[id];
+        if (!dns) {
+            continue;
         }
+        uint16_t flag = ntohs(header->flag);
+        if (!(flag & 0x8000)) {
+            continue;
+        }
+        uint8_t rcode = flag & 0x000f;
+        if (rcode != 0) {
+            dbg("dns resovle failed. id [%u] rcode [%u]\n", id, rcode);
+            dns_resolve_result(dns, -1, NULL);
+            continue;
+        }
+        if (flag & 0x0200) {
+            err("dns resolve rsp truncated. id [%u]\n", id);
+            dns_resolve_result(dns, -1, NULL);
+            continue;
+        }
+        if (ntohs(header->question_count) < 1) {
+            err("dns resolve rsp. question count [%d] illegal. id [%u]\n", ntohs(header->question_count), id);
+            dns_resolve_result(dns, -1, NULL);
+            continue;
+        }
+        if (ntohs(header->answer_count) < 1) {
+            err("dns resolve rsp. answer count [%d] ignore. id [%u]\n", ntohs(header->question_count), id);
+            dns_resolve_result(dns, -1, NULL);
+            continue;
+        }
+        dns_rsp_analyze(dns);
     }
     return OK;
 }

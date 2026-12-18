@@ -330,10 +330,15 @@ static int web_req_payload(con_t *c, web_req_t *req) {
         }
 
         if (req->payloadn > 0) {
+            int copyn = meta_getlen(c->meta);
+            if (copyn > req->payloadn) {
+                copyn = req->payloadn;
+            }
+            
             schk(0 == meta_alloc(&req->payload, req->payloadn), return -1);
-            int remain = meta_getlen(c->meta);
-            if (remain) {
-                schk(OK == meta_pdata(req->payload, c->meta->pos, meta_getlen(c->meta)), return ERROR);
+            if (copyn > 0) {
+                schk(OK == meta_pdata(req->payload, c->meta->pos, copyn), return ERROR);
+                c->meta->pos += copyn;
             }
         } else {
             return OK;
@@ -347,7 +352,7 @@ static int web_req_payload(con_t *c, web_req_t *req) {
                 return AGAIN;
             }
             err("http req. recv payload err\n");
-            return AGAIN;
+            return ERROR;
         }
         req->payload->last += recvd;
     }

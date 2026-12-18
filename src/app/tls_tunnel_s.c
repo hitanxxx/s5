@@ -320,6 +320,7 @@ static int tls_tunnel_s_auth_chk(con_t *cdown) {
                     return AGAIN;
                 }
                 err("tls tunnel. auth recv err\n");
+                net_free(cdown);
                 return ERROR;
             }
             cdown->meta->last += recvd;
@@ -418,7 +419,7 @@ int tls_tunnel_s_accept(con_t *cdown) {
         }
     }
 
-    if (net_ssl_check_handshake_err(cdown)) {
+    if (net_ssl_check_closed(cdown)) {
         err("tls tunnel. ssl handshake err\n");
         net_free(cdown);
         return ERROR;

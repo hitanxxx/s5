@@ -40,7 +40,7 @@ int ezac_add(ezac_ctx_t *ctx, char *data, int datan) {
 
     for (i = 0; i < datan; i++) {
         int idx = data[i];
-        if (idx < 0 || idx > EZAC_MAX)
+        if (idx < 0 || idx >= EZAC_MAX)
             idx = 0;
         if (!n->arr[idx]) {
             schk(n->arr[idx] = sys_alloc(sizeof(ezac_node_t)), return -1);
@@ -90,9 +90,11 @@ int ezac_reset(ezac_ctx_t *ctx) {
 }
 
 int ezac_find(ezac_ctx_t *ctx, char *data, int datan) {
+    ezac_reset(ctx);
+    
     for (int i = 0; i < datan; i++) {
         int idx = data[i];
-        if (idx < 0 || idx > EZAC_MAX)
+        if (idx < 0 || idx >= EZAC_MAX)
             idx = 0;
         if (!ctx->cur->arr[idx])
             ctx->cur = ctx->cur->pfail;

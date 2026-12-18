@@ -316,15 +316,17 @@ int webser_rsp(con_t *c, int rcode, char *exthdr, void *payload, int payloadn) {
         if (rcode == 200) {
             schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 200 OK\r\n"), break);
         } else if (rcode == 400) {
-            schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 400 Bad Request"), break);
+            schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 400 Bad Request\r\n"), break);
         } else if (rcode == 403) {
             schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 403 Forbidden\r\n"), break);
         } else if (rcode == 404) {
             schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 404 Not Found\r\n"), break);
+        } else if (rcode == 414) {
+            schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 414 URI Too Long\r\n"), break);
         } else if (rcode == 500) {
             schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 500 Internal Server Error\r\n"), break);
         } else {
-            schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 400 Bad Request"), break);
+            schk(OK == webser_rsp_hdrp(c, "HTTP/1.1 400 Bad Request\r\n"), break);
         }
         schk(OK == webser_rsp_hdrp(c, "Server: s5\r\n"), break);
         schk(OK == webser_rsp_hdrp(c, "Date: %s\r\n", systime_gmt()), break);
@@ -355,42 +357,53 @@ static int webser_req_file(con_t *c) {
     int http_code = 400;
 
     char p[2048] = {0};
-    char *s = p;
-    char *e = p + sizeof(p);
-
-    s += snprintf(s, e - s, "%s", config_get()->http_home);
-    if (webc->webreq->uri.len > 0) {
-        s += snprintf(s, e - s, "%.*s", webc->webreq->uri.len, webc->webreq->uri.data);
-        if (webc->webreq->uri.data[webc->webreq->uri.len - 1] == '/') {
-            s += snprintf(s, e - s, "%s", config_get()->http_index);
-        }
-    } else {
-        s += snprintf(s, e - s, "/%s", config_get()->http_index);
-    }
-    char *postfix = strrchr(p, '.');
+    const string_t *uri = &webc->webreq->uri;
+    int pathn = 0;
 
     webc->fsize = webc->fsend = 0;
-    if (0 != stat(p, &st)) {
-        err("web. reqfile [%s] stat err, [%d]\n", p, errno);
-        http_code = 400;
+    if (uri->len > 0 && uri->data[uri->len - 1] == '/') {
+        pathn = snprintf(p, sizeof(p), "%s%.*s%s",
+                         config_get()->http_home, uri->len, (char *)uri->data,
+                         config_get()->http_index);
+    } else if (uri->len > 0) {
+        pathn = snprintf(p, sizeof(p), "%s%.*s",
+                          config_get()->http_home, uri->len, (char *)uri->data);
     } else {
-        if (st.st_mode & S_IFMT) {
-            if (st.st_mode & S_IRUSR) {
-                webc->ffd = open(p, O_RDONLY);
-                if (-1 == webc->ffd) {
-                    err("web. reqfile [%s] open err, [%d]\n", p, errno);
-                    http_code = 500;
-                }
+        pathn = snprintf(p, sizeof(p), "%s/%s",
+                          config_get()->http_home, config_get()->http_index);
+    }
+    
+    if (pathn < 0 || (size_t)pathn >= sizeof(p)) {
+        err("web. reqfile path too long. [%d]\n", pathn);
+        http_code = 414;
+    } else if (0 != stat(p, &st)) {
+        err("web. reqfile [%s] stat err. [%d]\n", p, errno);
+        if (errno == ENOENT || errno == ENOTDIR) {
+            http_code = 404;
+        } else if (errno == EACCES) {
+            http_code = 403;
+        } else {
+            http_code = 500;
+        }
+    } else {
+        if (!S_ISREG(st.st_mode)) {
+            http_code = 403;
+        } else if (st.st_mode & S_IRUSR) {
+            webc->ffd = open(p, O_RDONLY);
+            if (-1 == webc->ffd) {
+                err("web. reqfile [%s] open err. [%d]\n", p, errno);
+                webc->ffd = 0;
+                http_code = 500;
+            } else {
                 http_code = 200;
                 webc->fsize = st.st_size;
-            } else {
-                http_code = 403;
             }
         } else {
-            http_code = 404;
+            http_code = 403;
         }
     }
 
+    char *postfix = strrchr(p, '.');
     char exthdr[128] = {0};
     sprintf(exthdr, "Content-type: %s\r\n",
             (char *)webser_rsp_mime(webc, postfix));
@@ -408,6 +421,9 @@ static int webser_req_router(con_t *c) {
     int rc = webser_api_find(webc);
     if (rc == OK) {
         webc->type = WEBSER_API;
+        if (webc->api->body_need && !webc->webreq->payload) {
+            return webser_rsp(c, 400, NULL, NULL, 0);
+        }
         c->read_cb = webser_req_api;
         c->write_cb = NULL;
     } else {
@@ -416,10 +432,15 @@ static int webser_req_router(con_t *c) {
             net_free(c);
             return ERROR;
         });
-
+        
         char uri[1024] = {0};
-        memcpy(uri, webc->webreq->uri.data,
-               webc->webreq->uri.len > 1024 ? 1024 : webc->webreq->uri.len);
+        if (webc->webreq->uri.len < 0 ||
+            webc->webreq->uri.len >= strlen(uri)) {
+            return webser_rsp(c, 414, NULL, NULL, 0);
+        } 
+        memcpy(uri, webc->webreq->uri.data, webc->webreq->uri.len);
+        uri[webc->webreq->uri.len] = '\0';
+
         schk(!strstr(uri, "../"), {
             net_free(c);
             return ERROR;
@@ -528,7 +549,7 @@ int webser_accept_cb_ssl(con_t *c) {
         });
     }
 
-    if (net_ssl_check_handshake_err(c)) {
+    if (net_ssl_check_closed(c)) {
         err("web. ssl handshake err\n");
         net_free(c);
         return ERROR;

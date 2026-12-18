@@ -97,7 +97,7 @@ int net_ssl_shutdown(con_t *c);
 void net_ssl_close_no_wait(con_t *c);
 int net_ssl_handshake(con_t *c);
 int net_ssl_check_handshaked(con_t *c);
-int net_ssl_check_handshake_err(con_t *c);
+int net_ssl_check_closed(con_t *c);
 
 
 
